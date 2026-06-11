@@ -1,1 +1,1 @@
-com.example.exampleaddon.kubejs.ExampleKubeJSPlugin
+com.gregarious.core.kubejs.GregariousKubePlugin

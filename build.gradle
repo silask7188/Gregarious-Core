@@ -12,7 +12,7 @@ group = project.maven_group
 loom {
     silentMojangMappingsLicense()
     forge {
-        mixinConfigs = [ "exampleaddon.mixins.json" ]
+        // mixinConfigs = [ "gregarious.mixins.json" ]
     }
 }
 
