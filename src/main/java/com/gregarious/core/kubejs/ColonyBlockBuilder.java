@@ -17,6 +17,8 @@ public class ColonyBlockBuilder extends BlockBuilder {
     public String foodId = "minecraft:stick";
     public Integer foodTicks = 200;
     public String tunnelBlockId = "minecraft:air";
+    public Integer maxBlocks = 100;
+    public Integer tickRate = 40;
 
     public int baseColorHex = 0x555555;
 
@@ -52,6 +54,16 @@ public class ColonyBlockBuilder extends BlockBuilder {
         return this;
     }
 
+    public ColonyBlockBuilder maxBlocks(Integer max) {
+        this.maxBlocks = max;
+        return this;
+    }
+
+    public ColonyBlockBuilder tickRate(Integer rate) {
+        this.tickRate = rate;
+        return this;
+    }
+
     public ColonyBlockBuilder baseColor(int hex) {
         this.baseColorHex = hex;
         return this;
@@ -62,9 +74,11 @@ public class ColonyBlockBuilder extends BlockBuilder {
         COLONY_COLORS.put(this.id, this.baseColorHex);
 
         return new ColonyBlock(createProperties(),
+                () -> maxBlocks,
                 () -> foodBlockId,
                 () -> tunnelBlockId,
                 () -> foodId,
-                () -> foodTicks);
+                () -> foodTicks,
+                () -> tickRate);
     }
 }

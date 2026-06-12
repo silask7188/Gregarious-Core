@@ -15,10 +15,12 @@ public class TunnelBlockBuilder extends BlockBuilder {
 
     public String foodBlockId = "minecraft:air";
     public String tunnelBlockId = "minecraft:air";
-    public String nodeBlockId = "minecraft:air";
     public Integer maxDistance = 7;
     public Float bloomChance = .25f;
     public Integer regrowTicks = 20;
+    public Integer tickRate = 40;
+    public Integer neighborLimit = 1;
+    public Float branchingChance = 0.15f;
     public int baseColorHex = 0x555555;
     public int bloomColorHex = 0xFFFFFF;
 
@@ -51,11 +53,6 @@ public class TunnelBlockBuilder extends BlockBuilder {
         return this;
     }
 
-    public TunnelBlockBuilder spreadsNode(String id) {
-        this.nodeBlockId = id;
-        return this;
-    }
-
     public TunnelBlockBuilder bloomChance(Float chance) {
         this.bloomChance = chance;
         return this;
@@ -63,6 +60,21 @@ public class TunnelBlockBuilder extends BlockBuilder {
 
     public TunnelBlockBuilder regrowTicks(Integer ticks) {
         this.regrowTicks = ticks;
+        return this;
+    }
+
+    public TunnelBlockBuilder tickRate(Integer rate) {
+        this.tickRate = rate;
+        return this;
+    }
+
+    public TunnelBlockBuilder neighborLimit(Integer limit) {
+        this.neighborLimit = limit;
+        return this;
+    }
+
+    public TunnelBlockBuilder branchingChance(Float chance) {
+        this.branchingChance = chance;
         return this;
     }
 
@@ -79,12 +91,14 @@ public class TunnelBlockBuilder extends BlockBuilder {
     @Override
     public Block createObject() {
         COLOR_CONFIGS.put(this.id, new TunnelColors(this.baseColorHex, this.bloomColorHex));
-        return new TunnelBlock(createProperties(), () -> maxDistance,
+        return new TunnelBlock(createProperties(),
                 () -> foodBlockId,
                 () -> tunnelBlockId,
-                () -> nodeBlockId,
                 () -> bloomChance,
-                () -> regrowTicks);
+                () -> regrowTicks,
+                () -> tickRate,
+                () -> neighborLimit,
+                () -> branchingChance);
     }
 
     public static class TunnelColors {

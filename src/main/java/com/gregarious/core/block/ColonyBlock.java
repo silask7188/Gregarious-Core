@@ -11,6 +11,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -32,20 +33,28 @@ import java.util.function.Supplier;
 public class ColonyBlock extends Block implements EntityBlock {
     public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     
+    private final Supplier<Integer> maxBlocks;
     private final Supplier<String> foodBlockId;
     private final Supplier<String> tunnelBlockId;
     private final Supplier<String> foodId;
     private final Supplier<Integer> foodTicks;
+    private final Supplier<Integer> tickRate;
 
-    public ColonyBlock(Properties properties, Supplier<String> foodBlockId,
+    public ColonyBlock(Properties properties, Supplier<Integer> maxBlocks, Supplier<String> foodBlockId,
                        Supplier<String> tunnelBlockId, Supplier<String> foodId,
-                       Supplier<Integer> foodTicks) {
+                       Supplier<Integer> foodTicks, Supplier<Integer> tickRate) {
         super(properties);
+        this.maxBlocks = maxBlocks;
         this.foodBlockId = foodBlockId;
         this.tunnelBlockId = tunnelBlockId;
         this.foodId = foodId;
         this.foodTicks = foodTicks;
+        this.tickRate = tickRate;
         this.registerDefaultState(this.stateDefinition.any().setValue(ACTIVE, false));
+    }
+
+    public int getMaxBlocks() {
+        return maxBlocks.get();
     }
 
     @Override
@@ -66,6 +75,7 @@ public class ColonyBlock extends Block implements EntityBlock {
                     if (!player.isCreative()) {
                         itemStack.shrink(1);
                     }
+                    level.scheduleTick(pos, this, tickRate.get());
                     return InteractionResult.SUCCESS;
                 }
             }
@@ -76,16 +86,54 @@ public class ColonyBlock extends Block implements EntityBlock {
 
     @Override
     public boolean isRandomlyTicking(BlockState state) {
-        return state.getValue(ACTIVE);
+        return false;
     }
 
     @Override
-    public void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        attemptSpread(state, level, pos, random, 0.4f);
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
+        super.onPlace(state, level, pos, oldState, isMoving);
+        level.scheduleTick(pos, this, tickRate.get());
     }
 
-    public void attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
-        if (!state.getValue(ACTIVE)) return;
+    @Override
+    public BlockState updateShape(BlockState state, Direction dir, BlockState neighborState, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (!level.getBlockTicks().hasScheduledTick(pos, this)) {
+            level.scheduleTick(pos, this, tickRate.get());
+        }
+        return super.updateShape(state, dir, neighborState, level, pos, neighborPos);
+    }
+
+    @Override
+    public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        boolean needsAnotherTick = false;
+        
+        if (state.getValue(ACTIVE)) {
+            if (attemptSpread(state, level, pos, random, 1.0f)) {
+                needsAnotherTick = true;
+            }
+            if (hasFoodNeighbor(level, pos)) {
+                needsAnotherTick = true;
+            }
+        }
+        
+        if (needsAnotherTick) {
+            level.scheduleTick(pos, this, tickRate.get());
+        }
+    }
+    
+    private boolean hasFoodNeighbor(Level level, BlockPos pos) {
+        for (Direction dir : Direction.values()) {
+            ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(level.getBlockState(pos.relative(dir)).getBlock());
+            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
+        if (!state.getValue(ACTIVE)) return false;
+        boolean spread = false;
 
         for (Direction direction : Direction.values()) {
             if (random.nextFloat() > baseChance) continue;
@@ -100,10 +148,12 @@ public class ColonyBlock extends Block implements EntityBlock {
                     Block tunnelBlock = ForgeRegistries.BLOCKS.getValue(resRL);
                     if (tunnelBlock != null && tunnelBlock != net.minecraft.world.level.block.Blocks.AIR) {
                         level.setBlockAndUpdate(targetPos, tunnelBlock.defaultBlockState());
+                        spread = true;
                     }
                 }
             }
         }
+        return spread;
     }
 
     public static int getModNeighborCount(Level level, BlockPos pos) {
@@ -123,15 +173,23 @@ public class ColonyBlock extends Block implements EntityBlock {
         return new ColonyBlockEntity(pos, state);
     }
 
+    @Override
+    public void onRemove(BlockState pState, Level pLevel, BlockPos pPos, BlockState pNewState, boolean pIsMoving) {
+        if (pState.getBlock() != pNewState.getBlock()) {
+            BlockEntity blockEntity = pLevel.getBlockEntity(pPos);
+            if (blockEntity instanceof ColonyBlockEntity colonyBE) {
+                colonyBE.deactivateNetwork();
+            }
+            super.onRemove(pState, pLevel, pPos, pNewState, pIsMoving);
+        }
+    }
+
     @Nullable
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         return level.isClientSide ? null : (lvl, p, s, be) -> {
             if (be instanceof ColonyBlockEntity colonyBE) {
                 colonyBE.tickServer();
-                if (lvl.getGameTime() % 60 == 0 && s.getValue(ACTIVE)) {
-                    attemptSpread(s, (ServerLevel) lvl, p, lvl.random, 0.40f);
-                }
             }
         };
     }

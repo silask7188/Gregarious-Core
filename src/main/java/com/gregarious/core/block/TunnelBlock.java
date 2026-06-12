@@ -8,6 +8,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -27,30 +28,36 @@ import java.util.function.Supplier;
 public class TunnelBlock extends SpreadingBlock {
     private final Supplier<String> foodBlockId;
     private final Supplier<String> tunnelBlockId;
-    private final Supplier<String> nodeBlockId;
     private final Supplier<Float> bloomChance;
     private final Supplier<Integer> regrowTicks;
+    private final Supplier<Integer> tickRate;
+    private final Supplier<Integer> neighborLimit;
+    private final Supplier<Float> branchingChance;
     public static final BooleanProperty CAN_REGEN = BooleanProperty.create(
             "can_regen");
     public static final BooleanProperty BLOOM = BooleanProperty.create(
             "bloom");
 
     public TunnelBlock(Properties properties,
-                       Supplier<Integer> maxDistance,
                        Supplier<String> foodBlockId,
                        Supplier<String> tunnelBlockId,
-                       Supplier<String> nodeBlockId,
                        Supplier<Float> bloomChance,
-                       Supplier<Integer> regrowTicks) {
-        super(properties, maxDistance);
+                       Supplier<Integer> regrowTicks,
+                       Supplier<Integer> tickRate,
+                       Supplier<Integer> neighborLimit,
+                       Supplier<Float> branchingChance) {
+        super(properties);
         this.foodBlockId = foodBlockId;
         this.tunnelBlockId = tunnelBlockId;
-        this.nodeBlockId = nodeBlockId;
         this.bloomChance = bloomChance;
         this.regrowTicks = regrowTicks;
+        this.tickRate = tickRate;
+        this.neighborLimit = neighborLimit;
+        this.branchingChance = branchingChance;
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(BLOOM, false)
-                .setValue(CAN_REGEN, false));
+                .setValue(CAN_REGEN, false)
+                .setValue(ACTIVE, false));
     }
 
     @Override
@@ -60,35 +67,52 @@ public class TunnelBlock extends SpreadingBlock {
     }
 
     @Override
-    public void tick(BlockState state, ServerLevel level,
-                     BlockPos pos, RandomSource random) {
-        super.tick(state, level, pos, random);
-        BlockState newState = level.getBlockState(pos);
-        if (newState.getBlock() == this && newState.getValue(DISTANCE) < this.maxDistance.get()) {
-            if (random.nextFloat() < 0.2f) {
-                attemptSpread(newState, level, pos, random, 0.5f);
+    public boolean isRandomlyTicking(BlockState state) {
+        return false;
+    }
+
+    @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
+        super.onPlace(state, level, pos, oldState, isMoving);
+        level.scheduleTick(pos, this, tickRate.get());
+    }
+
+    @Override
+    public BlockState updateShape(BlockState state, Direction dir, BlockState neighborState, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (!level.getBlockTicks().hasScheduledTick(pos, this)) {
+            level.scheduleTick(pos, this, tickRate.get());
+        }
+        return super.updateShape(state, dir, neighborState, level, pos, neighborPos);
+    }
+
+    @Override
+    public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        boolean needsAnotherTick = false;
+
+        if (state.getValue(ACTIVE)) {
+            if (attemptSpread(state, level, pos, random, 1.0f)) {
+                needsAnotherTick = true;
+            }
+            if (hasFoodNeighbor(level, pos)) {
+                needsAnotherTick = true;
             }
         }
-    }
 
-    @Override
-    public boolean isRandomlyTicking(BlockState state) {
-        return (state.getValue(CAN_REGEN) && !state.getValue(BLOOM)) ||
-                state.getValue(DISTANCE) < this.maxDistance.get();
-        // so that it can spread even when theres a bloom on a piece that
-        // wants to spread
-    }
+        if (state.getValue(CAN_REGEN) && !state.getValue(BLOOM)) {
+            float prob = (float) tickRate.get() / regrowTicks.get();
+            if (random.nextFloat() < prob) {
+                level.setBlockAndUpdate(pos, state.setValue(BLOOM, true));
+            } else {
+                needsAnotherTick = true;
+            }
+        }
 
-    @Override
-    public void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        attemptSpread(state, level, pos, random, 0.3f);
-        if (state.getValue(CAN_REGEN) && !state.getValue(BLOOM) && random.nextInt(3) == 0) {
-            level.setBlockAndUpdate(pos, state.setValue(BLOOM, true));
+        if (needsAnotherTick) {
+            level.scheduleTick(pos, this, tickRate.get());
         }
     }
 
-    @SuppressWarnings("deprecation") // if we ever want to move this to 1.20
-    // .1+ we change to useEmptyHand or something
+    @SuppressWarnings("deprecation")
     @Override
     public @NotNull InteractionResult use(BlockState state, Level level, BlockPos pos,
                                           Player player, InteractionHand hand,
@@ -99,36 +123,87 @@ public class TunnelBlock extends SpreadingBlock {
                 Block.popResourceFromFace(level, pos, hitFace,
                         new ItemStack(net.minecraft.world.item.Items.APPLE));
                 level.setBlockAndUpdate(pos, state.setValue(BLOOM, false));
+                level.scheduleTick(pos, this, tickRate.get()); // Schedule tick to start regrowing
             }
             return InteractionResult.sidedSuccess(level.isClientSide());
         }
         return super.use(state, level, pos, player, hand, hit);
     }
 
-    private void attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
-        if (!state.getValue(ACTIVE)) return;
+    private boolean hasFoodNeighbor(Level level, BlockPos pos) {
+        for (Direction dir : Direction.values()) {
+            ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(level.getBlockState(pos.relative(dir)).getBlock());
+            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
+                return true;
+            }
+        }
+        return false;
+    }
 
+    private boolean attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
+        if (!state.getValue(ACTIVE)) return false;
+
+        // Only tips (blocks with <= 1 mod neighbors) should spread.
+        if (ColonyBlock.getModNeighborCount(level, pos) > 1) {
+            return false;
+        }
+
+        java.util.List<Direction> validDirections = new java.util.ArrayList<>();
         for (Direction direction : Direction.values()) {
-            if (random.nextFloat() > baseChance) continue;
-
             BlockPos targetPos = pos.relative(direction);
             BlockState targetState = level.getBlockState(targetPos);
 
             ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(targetState.getBlock());
             if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
-                if (ColonyBlock.getModNeighborCount(level, targetPos) <= 1) {
-                    String resultId = tunnelBlockId.get();
-                    ResourceLocation resRL = new ResourceLocation(resultId);
-                    Block resultBlock = ForgeRegistries.BLOCKS.getValue(resRL);
-                    if (resultBlock != null && resultBlock != net.minecraft.world.level.block.Blocks.AIR) {
-                        float rand = random.nextFloat();
-                        level.setBlockAndUpdate(targetPos,
-                                resultBlock.defaultBlockState()
-                                        .setValue(BLOOM, rand < .25f)
-                                        .setValue(CAN_REGEN, rand < .25f));
-                    }
+                if (ColonyBlock.getModNeighborCount(level, targetPos) <= neighborLimit.get()) {
+                    validDirections.add(direction);
                 }
             }
         }
+
+        if (validDirections.isEmpty()) {
+            return false;
+        }
+
+        boolean spread = false;
+        // Select a primary direction to continue the branch
+        int primaryIndex = random.nextInt(validDirections.size());
+        Direction primaryDir = validDirections.get(primaryIndex);
+
+        if (random.nextFloat() <= baseChance) {
+            if (spreadTo(level, pos.relative(primaryDir), random)) {
+                spread = true;
+            }
+        }
+
+        // For all other directions, attempt to branch with branchingChance
+        float branchC = branchingChance.get();
+        for (int i = 0; i < validDirections.size(); i++) {
+            if (i == primaryIndex) continue;
+            if (random.nextFloat() < branchC) {
+                if (spreadTo(level, pos.relative(validDirections.get(i)), random)) {
+                    spread = true;
+                }
+            }
+        }
+
+        return spread;
+    }
+
+    private boolean spreadTo(ServerLevel level, BlockPos targetPos, RandomSource random) {
+        String resultId = tunnelBlockId.get();
+        ResourceLocation resRL = new ResourceLocation(resultId);
+        Block resultBlock = ForgeRegistries.BLOCKS.getValue(resRL);
+        if (resultBlock != null && resultBlock != net.minecraft.world.level.block.Blocks.AIR) {
+            float rand = random.nextFloat();
+            float bloomC = bloomChance.get();
+            level.setBlockAndUpdate(targetPos,
+                    resultBlock.defaultBlockState()
+                            .setValue(BLOOM, rand < bloomC)
+                            .setValue(CAN_REGEN, rand < bloomC)
+                            .setValue(ACTIVE, true));
+            return true;
+        }
+        return false;
     }
 }

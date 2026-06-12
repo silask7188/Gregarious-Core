@@ -5,6 +5,7 @@ import com.gregarious.core.block.TunnelBlock;
 import com.gregarious.core.kubejs.ColonyBlockBuilder;
 import com.gregarious.core.kubejs.TunnelBlockBuilder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
@@ -20,20 +21,17 @@ public class ClientColorRegistry {
     @SubscribeEvent
     public static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
 
-        // 1. REGISTER TUNNEL BLOCKS
         for (Map.Entry<ResourceLocation, TunnelBlockBuilder.TunnelColors> entry : TunnelBlockBuilder.COLOR_CONFIGS.entrySet()) {
             Block kubejsBlock = ForgeRegistries.BLOCKS.getValue(entry.getKey());
             if (kubejsBlock != null) {
                 TunnelBlockBuilder.TunnelColors colors = entry.getValue();
                 event.register((state, view, pos, tintIndex) -> {
-
                     if (tintIndex == 0) {
                         if (state.hasProperty(TunnelBlock.ACTIVE) && state.getValue(TunnelBlock.ACTIVE)) {
                             return colors.baseColor;
                         }
                         return adjustSaturation(colors.baseColor, 0.35f);
                     }
-
                     if (tintIndex == 1) {
                         if (state.hasProperty(TunnelBlock.BLOOM) && state.getValue(TunnelBlock.BLOOM)) {
                             return colors.bloomColor;
@@ -43,9 +41,7 @@ public class ClientColorRegistry {
                             return darken(desaturated, 0.3f);
                         }
                     }
-
                     return 0xFFFFFF;
-
                 }, kubejsBlock);
             }
         }
@@ -55,17 +51,39 @@ public class ClientColorRegistry {
             if (kubejsBlock != null) {
                 int baseColor = entry.getValue();
                 event.register((state, view, pos, tintIndex) -> {
-
                     if (tintIndex == 0) {
                         if (state.hasProperty(ColonyBlock.ACTIVE) && state.getValue(ColonyBlock.ACTIVE)) {
                             return baseColor;
                         }
                         return adjustSaturation(baseColor, 0.35f);
                     }
-
                     return 0xFFFFFF;
-
                 }, kubejsBlock);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void registerItemColors(RegisterColorHandlersEvent.Item event) {
+        for (Map.Entry<ResourceLocation, TunnelBlockBuilder.TunnelColors> entry : TunnelBlockBuilder.COLOR_CONFIGS.entrySet()) {
+            Block kubejsBlock = ForgeRegistries.BLOCKS.getValue(entry.getKey());
+            if (kubejsBlock != null) {
+                TunnelBlockBuilder.TunnelColors colors = entry.getValue();
+                event.register((stack, tintIndex) -> {
+                    if (tintIndex == 0) return adjustSaturation(colors.baseColor, 0.35f);
+                    return 0xFFFFFF;
+                }, kubejsBlock.asItem());
+            }
+        }
+
+        for (Map.Entry<ResourceLocation, Integer> entry : ColonyBlockBuilder.COLONY_COLORS.entrySet()) {
+            Block kubejsBlock = ForgeRegistries.BLOCKS.getValue(entry.getKey());
+            if (kubejsBlock != null) {
+                int baseColor = entry.getValue();
+                event.register((stack, tintIndex) -> {
+                    if (tintIndex == 0) return adjustSaturation(baseColor, 0.35f);
+                    return 0xFFFFFF;
+                }, kubejsBlock.asItem());
             }
         }
     }

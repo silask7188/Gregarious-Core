@@ -14,7 +14,5 @@ public class GregariousKubePlugin extends KubeJSPlugin {
                 ColonyBlockBuilder.class, ColonyBlockBuilder::new);
         RegistryInfo.BLOCK.addType("gregarious:tunnel",
                 TunnelBlockBuilder.class, TunnelBlockBuilder::new);
-        RegistryInfo.BLOCK.addType("gregarious:node",
-                NodeBlockBuilder.class, NodeBlockBuilder::new);
     }
 }
