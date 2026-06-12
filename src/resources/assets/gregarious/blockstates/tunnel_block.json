@@ -1,8 +1,0 @@
-{
-  "variants": {
-    "bloom=false,can_regen=false": { "model": "gregarious:block/tunnel_base" },
-    "bloom=false,can_regen=true":  { "model": "gregarious:block/tunnel_with_bloom" },
-    "bloom=true,can_regen=false":  { "model": "gregarious:block/tunnel_base" },
-    "bloom=true,can_regen=true":   { "model": "gregarious:block/tunnel_with_bloom" }
-  }
-}

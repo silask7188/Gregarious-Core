@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
   "textures": {
     "base": "gregarious:block/base_1",
     "bloom": "gregarious:block/bloom_1"

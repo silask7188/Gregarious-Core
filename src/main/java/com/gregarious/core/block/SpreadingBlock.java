@@ -50,7 +50,12 @@ public abstract class SpreadingBlock extends Block {
 
     @Override
     public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        level.setBlock(pos, updateNetworkState(state, level, pos), 3);
+        BlockState newState = updateNetworkState(state, level, pos);
+        if (newState != state) {
+            level.setBlock(pos, newState, 3);
+            // The '3' flag (Block.UPDATE_CLIENTS | Block.UPDATE_NEIGHBORS)
+            // ALREADY tells the client to redraw. You don't need the extra helper.
+        }
     }
 
     // 5. Renamed to reflect that it updates the whole network state
@@ -58,11 +63,8 @@ public abstract class SpreadingBlock extends Block {
         int minDistance = maxDistance.get();
         boolean isNowActive = false;
 
-        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-
         for (Direction direction : Direction.values()) {
-            mutablePos.setWithOffset(pos, direction);
-            BlockState neighborState = level.getBlockState(mutablePos);
+            BlockState neighborState = level.getBlockState(pos.relative(direction));
 
             int neighborDistance = getDistance(neighborState);
             minDistance = Math.min(minDistance, neighborDistance + 1);
