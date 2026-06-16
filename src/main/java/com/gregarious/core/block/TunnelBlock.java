@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import com.gregarious.core.blockentity.ColonyBlockEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
@@ -21,10 +23,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.function.Supplier;
 
-/**
- * A block in the biological network that can spread to adjacent food blocks
- * if it is within range of an active colony.
- */
+
 public class TunnelBlock extends SpreadingBlock {
     private final Supplier<String> foodBlockId;
     private final Supplier<String> tunnelBlockId;
@@ -33,6 +32,7 @@ public class TunnelBlock extends SpreadingBlock {
     private final Supplier<Integer> tickRate;
     private final Supplier<Integer> neighborLimit;
     private final Supplier<Float> branchingChance;
+    private final Supplier<java.util.List<com.gregarious.core.kubejs.TunnelBlockBuilder.BloomDrop>> bloomDrops;
     public static final BooleanProperty CAN_REGEN = BooleanProperty.create(
             "can_regen");
     public static final BooleanProperty BLOOM = BooleanProperty.create(
@@ -45,7 +45,8 @@ public class TunnelBlock extends SpreadingBlock {
                        Supplier<Integer> regrowTicks,
                        Supplier<Integer> tickRate,
                        Supplier<Integer> neighborLimit,
-                       Supplier<Float> branchingChance) {
+                       Supplier<Float> branchingChance,
+                       Supplier<java.util.List<com.gregarious.core.kubejs.TunnelBlockBuilder.BloomDrop>> bloomDrops) {
         super(properties);
         this.foodBlockId = foodBlockId;
         this.tunnelBlockId = tunnelBlockId;
@@ -54,6 +55,7 @@ public class TunnelBlock extends SpreadingBlock {
         this.tickRate = tickRate;
         this.neighborLimit = neighborLimit;
         this.branchingChance = branchingChance;
+        this.bloomDrops = bloomDrops;
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(BLOOM, false)
                 .setValue(CAN_REGEN, false)
@@ -120,8 +122,24 @@ public class TunnelBlock extends SpreadingBlock {
         if (state.getValue(BLOOM)) {
             if (!level.isClientSide()) {
                 Direction hitFace = hit.getDirection();
-                Block.popResourceFromFace(level, pos, hitFace,
-                        new ItemStack(net.minecraft.world.item.Items.APPLE));
+                java.util.List<com.gregarious.core.kubejs.TunnelBlockBuilder.BloomDrop> drops = bloomDrops.get();
+                if (drops.isEmpty()) {
+                    Block.popResourceFromFace(level, pos, hitFace,
+                            new ItemStack(net.minecraft.world.item.Items.APPLE));
+                } else {
+                    for (com.gregarious.core.kubejs.TunnelBlockBuilder.BloomDrop drop : drops) {
+                        if (level.random.nextFloat() < drop.chance()) {
+                            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(drop.itemId()));
+                            if (item != null && item != net.minecraft.world.item.Items.AIR) {
+                                int count = drop.minCount();
+                                if (drop.maxCount() > drop.minCount()) {
+                                    count += level.random.nextInt(drop.maxCount() - drop.minCount() + 1);
+                                }
+                                Block.popResourceFromFace(level, pos, hitFace, new ItemStack(item, count));
+                            }
+                        }
+                    }
+                }
                 level.setBlockAndUpdate(pos, state.setValue(BLOOM, false));
                 level.scheduleTick(pos, this, tickRate.get()); // Schedule tick to start regrowing
             }
@@ -131,10 +149,21 @@ public class TunnelBlock extends SpreadingBlock {
     }
 
     private boolean hasFoodNeighbor(Level level, BlockPos pos) {
+        ColonyBlockEntity colonyBE = findParentColony(level, pos);
         for (Direction dir : Direction.values()) {
             ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(level.getBlockState(pos.relative(dir)).getBlock());
-            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
-                return true;
+            if (targetId != null) {
+                if (colonyBE != null) {
+                    for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                        if (recipe.getInputBlock().equals(targetId)) {
+                            return true;
+                        }
+                    }
+                } else {
+                    if (targetId.toString().equals(foodBlockId.get())) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -143,8 +172,20 @@ public class TunnelBlock extends SpreadingBlock {
     private boolean attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
         if (!state.getValue(ACTIVE)) return false;
 
-        // Only tips (blocks with <= 1 mod neighbors) should spread.
-        if (ColonyBlock.getModNeighborCount(level, pos) > 1) {
+        // Check if colony is at capacity
+        ColonyBlockEntity colonyBE = findParentColony(level, pos);
+        if (colonyBE != null) {
+            if (colonyBE.getNetworkSize() >= colonyBE.getMaxBlocks()) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+
+        Block selfBlock = state.getBlock();
+
+        // Only tips (blocks with <= 1 mod neighbors of the same species) should spread.
+        if (ColonyBlock.getModNeighborCount(level, pos, selfBlock) > 1) {
             return false;
         }
 
@@ -154,9 +195,22 @@ public class TunnelBlock extends SpreadingBlock {
             BlockState targetState = level.getBlockState(targetPos);
 
             ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(targetState.getBlock());
-            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
-                if (ColonyBlock.getModNeighborCount(level, targetPos) <= neighborLimit.get()) {
-                    validDirections.add(direction);
+            if (targetId != null) {
+                boolean matchesFoodBlock = false;
+                if (colonyBE != null) {
+                    for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                        if (recipe.getInputBlock().equals(targetId)) {
+                            matchesFoodBlock = true;
+                            break;
+                        }
+                    }
+                } else {
+                    matchesFoodBlock = targetId.toString().equals(foodBlockId.get());
+                }
+                if (matchesFoodBlock) {
+                    if (ColonyBlock.getModNeighborCount(level, targetPos, selfBlock) <= neighborLimit.get()) {
+                        validDirections.add(direction);
+                    }
                 }
             }
         }
@@ -171,7 +225,7 @@ public class TunnelBlock extends SpreadingBlock {
         Direction primaryDir = validDirections.get(primaryIndex);
 
         if (random.nextFloat() <= baseChance) {
-            if (spreadTo(level, pos.relative(primaryDir), random)) {
+            if (spreadTo(level, pos.relative(primaryDir), random, colonyBE)) {
                 spread = true;
             }
         }
@@ -181,7 +235,7 @@ public class TunnelBlock extends SpreadingBlock {
         for (int i = 0; i < validDirections.size(); i++) {
             if (i == primaryIndex) continue;
             if (random.nextFloat() < branchC) {
-                if (spreadTo(level, pos.relative(validDirections.get(i)), random)) {
+                if (spreadTo(level, pos.relative(validDirections.get(i)), random, colonyBE)) {
                     spread = true;
                 }
             }
@@ -190,11 +244,28 @@ public class TunnelBlock extends SpreadingBlock {
         return spread;
     }
 
-    private boolean spreadTo(ServerLevel level, BlockPos targetPos, RandomSource random) {
+    private boolean spreadTo(ServerLevel level, BlockPos targetPos, RandomSource random, ColonyBlockEntity colonyBE) {
+        if (colonyBE.getNetworkSize() >= colonyBE.getMaxBlocks()) {
+            return false;
+        }
         String resultId = tunnelBlockId.get();
         ResourceLocation resRL = new ResourceLocation(resultId);
         Block resultBlock = ForgeRegistries.BLOCKS.getValue(resRL);
         if (resultBlock != null && resultBlock != net.minecraft.world.level.block.Blocks.AIR) {
+            ColonyBlockEntity otherColony = SpreadingBlock.getTouchingDifferentColony(level, targetPos, colonyBE);
+            if (otherColony != null) {
+                level.setBlockAndUpdate(targetPos,
+                        resultBlock.defaultBlockState()
+                                .setValue(BLOOM, false)
+                                .setValue(CAN_REGEN, false)
+                                .setValue(ACTIVE, false));
+                colonyBE.addToNetwork(targetPos);
+                colonyBE.deactivateNetwork();
+                colonyBE.setFuelTicks(0);
+                otherColony.deactivateNetwork();
+                otherColony.setFuelTicks(0);
+                return false;
+            }
             float rand = random.nextFloat();
             float bloomC = bloomChance.get();
             level.setBlockAndUpdate(targetPos,
@@ -202,8 +273,69 @@ public class TunnelBlock extends SpreadingBlock {
                             .setValue(BLOOM, rand < bloomC)
                             .setValue(CAN_REGEN, rand < bloomC)
                             .setValue(ACTIVE, true));
+            colonyBE.addToNetwork(targetPos);
             return true;
         }
         return false;
+    }
+
+    public String getFoodBlockId() {
+        return foodBlockId.get();
+    }
+
+    public String getTunnelBlockId() {
+        return tunnelBlockId.get();
+    }
+
+    public float getBloomChance() {
+        return bloomChance.get();
+    }
+
+    public int getRegrowTicks() {
+        return regrowTicks.get();
+    }
+
+    public int getTickRate() {
+        return tickRate.get();
+    }
+
+    public int getNeighborLimit() {
+        return neighborLimit.get();
+    }
+
+    public float getBranchingChance() {
+        return branchingChance.get();
+    }
+
+    public java.util.List<com.gregarious.core.kubejs.TunnelBlockBuilder.BloomDrop> getBloomDrops() {
+        return bloomDrops.get();
+    }
+
+    private ColonyBlockEntity findParentColony(Level level, BlockPos pos) {
+        java.util.Set<BlockPos> visited = new java.util.HashSet<>();
+        java.util.Queue<BlockPos> queue = new java.util.LinkedList<>();
+        queue.add(pos);
+        visited.add(pos);
+
+        while (!queue.isEmpty()) {
+            BlockPos current = queue.poll();
+            BlockState state = level.getBlockState(current);
+            if (state.getBlock() instanceof ColonyBlock) {
+                net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(current);
+                if (be instanceof ColonyBlockEntity colonyBE) {
+                    return colonyBE;
+                }
+            }
+            if (state.getBlock() instanceof SpreadingBlock || state.getBlock() instanceof ColonyBlock) {
+                for (Direction dir : Direction.values()) {
+                    BlockPos neighbor = current.relative(dir);
+                    if (!visited.contains(neighbor)) {
+                        visited.add(neighbor);
+                        queue.add(neighbor);
+                    }
+                }
+            }
+        }
+        return null;
     }
 }

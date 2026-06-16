@@ -35,12 +35,14 @@ public class DebugToolItem extends Item {
                         int max = colonyBE.getMaxBlocks();
                         BlockPos colonyPos = colonyBE.getBlockPos();
 
-                        player.sendSystemMessage(Component.literal("§6--- Colony Stats ---"));
+                        player.sendSystemMessage(
+                                Component.literal("§6--- Colony Stats ---"));
                         player.sendSystemMessage(Component.literal("§eColony Position: §f" + colonyPos.getX() + ", " + colonyPos.getY() + ", " + colonyPos.getZ()));
                         player.sendSystemMessage(Component.literal("§eStatus: §f" + (fuel > 0 ? "§aActive" : "§cInactive (No Fuel)")));
                         player.sendSystemMessage(Component.literal("§eFuel Remaining: §f" + fuel + " ticks (" + (fuel / 20) + "s)"));
                         player.sendSystemMessage(Component.literal("§eNetwork Size: §f" + size + " / " + max + " blocks"));
-                        player.sendSystemMessage(Component.literal("§6--------------------"));
+                        player.sendSystemMessage(
+                                Component.literal("§6--------------------"));
                         return InteractionResult.SUCCESS;
                     } else {
                         player.sendSystemMessage(Component.literal("§cThis block is not connected to any colony."));

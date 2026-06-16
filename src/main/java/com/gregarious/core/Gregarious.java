@@ -2,6 +2,7 @@ package com.gregarious.core;
 
     import com.gregarious.core.blockentity.ColonyBlockEntity;
     import com.gregarious.core.item.DebugToolItem;
+    import com.gregarious.core.registry.ModBlockEntities;
     import net.minecraft.world.item.Item;
     import net.minecraftforge.eventbus.api.IEventBus;
     import net.minecraftforge.fml.common.Mod;
@@ -30,14 +31,15 @@ package com.gregarious.core;
         public Gregarious() {
             IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
-            ColonyBlockEntity.BLOCK_ENTITIES.register(modEventBus);
+            ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
             ITEMS.register(modEventBus);
+            com.gregarious.core.registry.ModRecipes.register(modEventBus);
             modEventBus.addListener(this::commonSetup);
         }
 
         private void commonSetup(final FMLCommonSetupEvent event) {
             event.enqueueWork(() -> {
-                var type = ColonyBlockEntity.COLONY_TYPE.get();
+                var type = ModBlockEntities.COLONY_TYPE.get();
                 type.validBlocks = new java.util.HashSet<>(type.validBlocks);
                 for (Block block : ForgeRegistries.BLOCKS) {
                     if (block instanceof ColonyBlock) {

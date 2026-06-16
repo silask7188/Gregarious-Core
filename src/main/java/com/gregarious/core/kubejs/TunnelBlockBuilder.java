@@ -23,6 +23,7 @@ public class TunnelBlockBuilder extends BlockBuilder {
     public Float branchingChance = 0.15f;
     public int baseColorHex = 0x555555;
     public int bloomColorHex = 0xFFFFFF;
+    public final java.util.List<BloomDrop> bloomDrops = new java.util.ArrayList<>();
 
     public TunnelBlockBuilder(ResourceLocation i) {
         super(i);
@@ -88,6 +89,19 @@ public class TunnelBlockBuilder extends BlockBuilder {
         return this;
     }
 
+    public TunnelBlockBuilder bloomDrop(String id) {
+        return bloomDrop(id, 1.0);
+    }
+
+    public TunnelBlockBuilder bloomDrop(String id, double chance) {
+        return bloomDrop(id, chance, 1, 1);
+    }
+
+    public TunnelBlockBuilder bloomDrop(String id, double chance, int minCount, int maxCount) {
+        this.bloomDrops.add(new BloomDrop(id, chance, minCount, maxCount));
+        return this;
+    }
+
     @Override
     public Block createObject() {
         COLOR_CONFIGS.put(this.id, new TunnelColors(this.baseColorHex, this.bloomColorHex));
@@ -98,7 +112,8 @@ public class TunnelBlockBuilder extends BlockBuilder {
                 () -> regrowTicks,
                 () -> tickRate,
                 () -> neighborLimit,
-                () -> branchingChance);
+                () -> branchingChance,
+                () -> bloomDrops);
     }
 
     public static class TunnelColors {
@@ -109,4 +124,6 @@ public class TunnelBlockBuilder extends BlockBuilder {
             this.bloomColor = bloom;
         }
     }
+
+    public record BloomDrop(String itemId, double chance, int minCount, int maxCount) {}
 }

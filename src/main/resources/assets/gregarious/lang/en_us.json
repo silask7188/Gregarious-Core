@@ -1,3 +1,4 @@
 {
-  "item.gregarious.debug_tool": "Colony Debug Tool"
+  "item.gregarious.debug_tool": "Colony Debug Tool",
+  "config.jade.plugin_gregarious.colony_info": "Colony Info"
 }

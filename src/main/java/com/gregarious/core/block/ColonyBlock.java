@@ -26,10 +26,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Supplier;
 
-/**
- * The heart of the biological network.
- * Consumes fuel and spreads the network to adjacent food blocks.
- */
+
 public class ColonyBlock extends Block implements EntityBlock {
     public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     
@@ -39,10 +36,13 @@ public class ColonyBlock extends Block implements EntityBlock {
     private final Supplier<String> foodId;
     private final Supplier<Integer> foodTicks;
     private final Supplier<Integer> tickRate;
+    private final Supplier<Long> energyCapacity;
+    private final Supplier<Long> maxInputVoltage;
 
     public ColonyBlock(Properties properties, Supplier<Integer> maxBlocks, Supplier<String> foodBlockId,
                        Supplier<String> tunnelBlockId, Supplier<String> foodId,
-                       Supplier<Integer> foodTicks, Supplier<Integer> tickRate) {
+                       Supplier<Integer> foodTicks, Supplier<Integer> tickRate,
+                       Supplier<Long> energyCapacity, Supplier<Long> maxInputVoltage) {
         super(properties);
         this.maxBlocks = maxBlocks;
         this.foodBlockId = foodBlockId;
@@ -50,11 +50,21 @@ public class ColonyBlock extends Block implements EntityBlock {
         this.foodId = foodId;
         this.foodTicks = foodTicks;
         this.tickRate = tickRate;
+        this.energyCapacity = energyCapacity;
+        this.maxInputVoltage = maxInputVoltage;
         this.registerDefaultState(this.stateDefinition.any().setValue(ACTIVE, false));
     }
 
     public int getMaxBlocks() {
         return maxBlocks.get();
+    }
+
+    public long getEnergyCapacity() {
+        return energyCapacity.get();
+    }
+
+    public long getMaxInputVoltage() {
+        return maxInputVoltage.get();
     }
 
     @Override
@@ -65,21 +75,26 @@ public class ColonyBlock extends Block implements EntityBlock {
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         ItemStack itemStack = player.getItemInHand(hand);
-        ResourceLocation itemRL = ForgeRegistries.ITEMS.getKey(itemStack.getItem());
-        
-        if (itemRL != null && itemRL.toString().equals(foodId.get()) && !state.getValue(ACTIVE) ) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof ColonyBlockEntity colonyBE) {
             if (!level.isClientSide) {
-                BlockEntity be = level.getBlockEntity(pos);
-                if (be instanceof ColonyBlockEntity colonyBE) {
-                    colonyBE.addFuel(foodTicks.get());
-                    if (!player.isCreative()) {
-                        itemStack.shrink(1);
+                for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                    if (recipe.getInputItem().test(itemStack)) {
+                        colonyBE.addFuel(recipe.getFuelTicks());
+                        if (!player.isCreative()) {
+                            itemStack.shrink(1);
+                        }
+                        level.scheduleTick(pos, this, tickRate.get());
+                        return InteractionResult.SUCCESS;
                     }
-                    level.scheduleTick(pos, this, tickRate.get());
-                    return InteractionResult.SUCCESS;
+                }
+            } else {
+                for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                    if (recipe.getInputItem().test(itemStack)) {
+                        return InteractionResult.SUCCESS;
+                    }
                 }
             }
-            return InteractionResult.sidedSuccess(level.isClientSide);
         }
         return InteractionResult.PASS;
     }
@@ -122,10 +137,17 @@ public class ColonyBlock extends Block implements EntityBlock {
     }
     
     private boolean hasFoodNeighbor(Level level, BlockPos pos) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof ColonyBlockEntity colonyBE)) return false;
+
         for (Direction dir : Direction.values()) {
             ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(level.getBlockState(pos.relative(dir)).getBlock());
-            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
-                return true;
+            if (targetId != null) {
+                for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                    if (recipe.getInputBlock().equals(targetId)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -133,7 +155,21 @@ public class ColonyBlock extends Block implements EntityBlock {
 
     public boolean attemptSpread(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, float baseChance) {
         if (!state.getValue(ACTIVE)) return false;
+
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof ColonyBlockEntity colonyBE)) {
+            return false;
+        }
+        if (colonyBE.getNetworkSize() >= colonyBE.getMaxBlocks()) {
+            return false;
+        }
+
         boolean spread = false;
+        ResourceLocation resRL = new ResourceLocation(tunnelBlockId.get());
+        Block tunnelBlock = ForgeRegistries.BLOCKS.getValue(resRL);
+        if (tunnelBlock == null || tunnelBlock == net.minecraft.world.level.block.Blocks.AIR) {
+            return false;
+        }
 
         for (Direction direction : Direction.values()) {
             if (random.nextFloat() > baseChance) continue;
@@ -142,12 +178,28 @@ public class ColonyBlock extends Block implements EntityBlock {
             BlockState targetState = level.getBlockState(targetPos);
             
             ResourceLocation targetId = ForgeRegistries.BLOCKS.getKey(targetState.getBlock());
-            if (targetId != null && targetId.toString().equals(foodBlockId.get())) {
-                if (getModNeighborCount(level, targetPos) <= 2) {
-                    ResourceLocation resRL = new ResourceLocation(tunnelBlockId.get());
-                    Block tunnelBlock = ForgeRegistries.BLOCKS.getValue(resRL);
-                    if (tunnelBlock != null && tunnelBlock != net.minecraft.world.level.block.Blocks.AIR) {
-                        level.setBlockAndUpdate(targetPos, tunnelBlock.defaultBlockState());
+            if (targetId != null) {
+                boolean matchesFoodBlock = false;
+                for (com.gregarious.core.recipe.ColonyGrowthRecipe recipe : colonyBE.getActiveRecipes()) {
+                    if (recipe.getInputBlock().equals(targetId)) {
+                        matchesFoodBlock = true;
+                        break;
+                    }
+                }
+                if (matchesFoodBlock) {
+                    if (getModNeighborCount(level, targetPos, tunnelBlock) <= 2) {
+                        ColonyBlockEntity otherColony = SpreadingBlock.getTouchingDifferentColony(level, targetPos, colonyBE);
+                        if (otherColony != null) {
+                            level.setBlockAndUpdate(targetPos, tunnelBlock.defaultBlockState().setValue(SpreadingBlock.ACTIVE, false));
+                            colonyBE.addToNetwork(targetPos);
+                            colonyBE.deactivateNetwork();
+                            colonyBE.setFuelTicks(0);
+                            otherColony.deactivateNetwork();
+                            otherColony.setFuelTicks(0);
+                            return false;
+                        }
+                        level.setBlockAndUpdate(targetPos, tunnelBlock.defaultBlockState().setValue(SpreadingBlock.ACTIVE, true));
+                        colonyBE.addToNetwork(targetPos);
                         spread = true;
                     }
                 }
@@ -156,12 +208,17 @@ public class ColonyBlock extends Block implements EntityBlock {
         return spread;
     }
 
-    public static int getModNeighborCount(Level level, BlockPos pos) {
+    public static int getModNeighborCount(Level level, BlockPos pos, Block targetBlock) {
         int count = 0;
+        String targetBlockId = ForgeRegistries.BLOCKS.getKey(targetBlock).toString();
         for (Direction dir : Direction.values()) {
             Block neighbor = level.getBlockState(pos.relative(dir)).getBlock();
-            if (neighbor instanceof SpreadingBlock || neighbor instanceof ColonyBlock) {
+            if (neighbor == targetBlock) {
                 count++;
+            } else if (neighbor instanceof ColonyBlock colonyBlock) {
+                if (colonyBlock.getTunnelBlockId().equals(targetBlockId)) {
+                    count++;
+                }
             }
         }
         return count;
@@ -192,5 +249,25 @@ public class ColonyBlock extends Block implements EntityBlock {
                 colonyBE.tickServer();
             }
         };
+    }
+
+    public String getFoodId() {
+        return foodId.get();
+    }
+
+    public int getFoodTicks() {
+        return foodTicks.get();
+    }
+
+    public int getTickRate() {
+        return tickRate.get();
+    }
+
+    public String getFoodBlockId() {
+        return foodBlockId.get();
+    }
+
+    public String getTunnelBlockId() {
+        return tunnelBlockId.get();
     }
 }

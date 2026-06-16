@@ -28,20 +28,20 @@ public class ClientColorRegistry {
                 event.register((state, view, pos, tintIndex) -> {
                     if (tintIndex == 0) {
                         if (state.hasProperty(TunnelBlock.ACTIVE) && state.getValue(TunnelBlock.ACTIVE)) {
-                            return colors.baseColor;
+                            return colors.baseColor | 0xFF000000;
                         }
-                        return adjustSaturation(colors.baseColor, 0.35f);
+                        return adjustSaturation(colors.baseColor | 0xFF000000, 0.35f);
                     }
                     if (tintIndex == 1) {
                         if (state.hasProperty(TunnelBlock.BLOOM) && state.getValue(TunnelBlock.BLOOM)) {
-                            return colors.bloomColor;
+                            return colors.bloomColor | 0xFF000000;
                         }
                         if (state.hasProperty(TunnelBlock.CAN_REGEN) && state.getValue(TunnelBlock.CAN_REGEN)) {
-                            int desaturated = adjustSaturation(colors.bloomColor, 0.2f);
-                            return darken(desaturated, 0.3f);
+                            int desaturated = adjustSaturation(colors.bloomColor | 0xFF000000, 0.2f);
+                            return darken(desaturated | 0xFF000000, 0.3f);
                         }
                     }
-                    return 0xFFFFFF;
+                    return 0xFFFFFFFF;
                 }, kubejsBlock);
             }
         }
@@ -53,11 +53,11 @@ public class ClientColorRegistry {
                 event.register((state, view, pos, tintIndex) -> {
                     if (tintIndex == 0) {
                         if (state.hasProperty(ColonyBlock.ACTIVE) && state.getValue(ColonyBlock.ACTIVE)) {
-                            return baseColor;
+                            return baseColor | 0xFF000000;
                         }
-                        return adjustSaturation(baseColor, 0.35f);
+                        return adjustSaturation(baseColor | 0xFF000000, 0.35f);
                     }
-                    return 0xFFFFFF;
+                    return 0xFFFFFFFF;
                 }, kubejsBlock);
             }
         }
@@ -70,8 +70,8 @@ public class ClientColorRegistry {
             if (kubejsBlock != null) {
                 TunnelBlockBuilder.TunnelColors colors = entry.getValue();
                 event.register((stack, tintIndex) -> {
-                    if (tintIndex == 0) return adjustSaturation(colors.baseColor, 0.35f);
-                    return 0xFFFFFF;
+                    if (tintIndex == 0) return adjustSaturation(colors.baseColor | 0xFF000000, 0.35f);
+                    return 0xFFFFFFFF;
                 }, kubejsBlock.asItem());
             }
         }
@@ -81,8 +81,8 @@ public class ClientColorRegistry {
             if (kubejsBlock != null) {
                 int baseColor = entry.getValue();
                 event.register((stack, tintIndex) -> {
-                    if (tintIndex == 0) return adjustSaturation(baseColor, 0.35f);
-                    return 0xFFFFFF;
+                    if (tintIndex == 0) return adjustSaturation(baseColor | 0xFF000000, 0.35f);
+                    return 0xFFFFFFFF;
                 }, kubejsBlock.asItem());
             }
         }
@@ -90,6 +90,7 @@ public class ClientColorRegistry {
 
     private static int adjustSaturation(int argb, float factor) {
         int a = (argb >> 24) & 0xFF;
+        if (a == 0) a = 0xFF;
         int r = (argb >> 16) & 0xFF;
         int g = (argb >> 8) & 0xFF;
         int b = argb & 0xFF;
@@ -105,6 +106,7 @@ public class ClientColorRegistry {
 
     private static int darken(int argb, float factor) {
         int a = (argb >> 24) & 0xFF;
+        if (a == 0) a = 0xFF;
         int r = (int) (((argb >> 16) & 0xFF) * factor);
         int g = (int) (((argb >> 8) & 0xFF) * factor);
         int b = (int) ((argb & 0xFF) * factor);

@@ -19,6 +19,8 @@ public class ColonyBlockBuilder extends BlockBuilder {
     public String tunnelBlockId = "minecraft:air";
     public Integer maxBlocks = 100;
     public Integer tickRate = 40;
+    public long energyCapacity = 100000L;
+    public long maxInputVoltage = 32L;
 
     public int baseColorHex = 0x555555;
 
@@ -64,6 +66,16 @@ public class ColonyBlockBuilder extends BlockBuilder {
         return this;
     }
 
+    public ColonyBlockBuilder energyCapacity(long cap) {
+        this.energyCapacity = cap;
+        return this;
+    }
+
+    public ColonyBlockBuilder maxInputVoltage(long voltage) {
+        this.maxInputVoltage = voltage;
+        return this;
+    }
+
     public ColonyBlockBuilder baseColor(int hex) {
         this.baseColorHex = hex;
         return this;
@@ -79,6 +91,8 @@ public class ColonyBlockBuilder extends BlockBuilder {
                 () -> tunnelBlockId,
                 () -> foodId,
                 () -> foodTicks,
-                () -> tickRate);
+                () -> tickRate,
+                () -> energyCapacity,
+                () -> maxInputVoltage);
     }
 }
